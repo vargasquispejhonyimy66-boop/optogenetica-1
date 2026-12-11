@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html{height:100%}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Simulador de optogenética</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: cabecera, 4 pasos con progreso, escenario grande + ficha lateral, controles. Tema oscuro único: laboratorio de fluorescencia */
+:root{color-scheme:dark;--bg:#05060f;--panel:#0e1124;--line:#242a4d;--fg:#f1f3ff;--mut:#9aa3cc;--acc:#35d6ff;--acc2:#9d6bff;--ink:#041019;
+--disp:"Sora",system-ui,sans-serif;--body:"Inter",system-ui,sans-serif}
+body{background:radial-gradient(900px 500px at 15% -5%,#2a1668 0,transparent 70%),radial-gradient(800px 500px at 100% 20%,#06406a 0,transparent 70%),var(--bg);color:var(--fg);font:16px/1.6 var(--body);min-height:100%}
+*{box-sizing:border-box}
+main{max-width:1200px;margin:auto;padding-block:24px 36px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.eyebrow{font:600 12px var(--body);letter-spacing:.22em;text-transform:uppercase;color:var(--acc);margin:0 0 6px}
+h1{font:800 clamp(28px,5vw,50px)/1.08 var(--disp);margin:0;text-wrap:balance;letter-spacing:-.02em}
+h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2) 60%,#ff6fd8);-webkit-background-clip:text;background-clip:text;color:transparent}
+button{font:600 14px var(--body);color:var(--fg);background:#141831;border:1px solid var(--line);border-radius:10px;padding:11px 18px;cursor:pointer;transition:border-color .2s,transform .2s}
+button:hover:not(:disabled){border-color:var(--acc);transform:translateY(-1px)}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+.pri{background:linear-gradient(95deg,var(--acc),#7d8bff);color:var(--ink);border-color:transparent}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:22px 0 14px}
+.tabs button{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;text-align:left;padding:10px 12px 14px;position:relative;overflow:hidden;line-height:1.3}
+.tabs b{font:800 15px var(--disp);width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line);color:var(--mut)}
+.tabs i{position:absolute;left:0;bottom:0;height:4px;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.tabs button[aria-current]{border-color:var(--acc);background:#182048}
+.tabs button[aria-current] b{background:var(--acc);border-color:var(--acc);color:var(--ink)}
+.tabs button.done b{border-color:var(--acc);color:var(--acc)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
+.stage{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#070918;box-shadow:0 0 60px -18px #4a5cff;align-self:start}
+canvas{display:block;width:100%}
+aside{background:linear-gradient(160deg,#141938,var(--panel));border:1px solid var(--line);border-radius:18px;padding:22px;min-width:0}
+aside h2{font:800 23px/1.2 var(--disp);margin:0 0 10px;text-wrap:balance}
+aside p{margin:0 0 16px;color:#cfd4f5}
+dl{margin:0}dl div{border-top:1px solid var(--line);padding:9px 0}
+dt{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}dd{margin:0;font:600 15px var(--disp);color:var(--acc)}
+.ctl{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.ctl .sp{flex:1}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.ctl .sp{display:none}}
+@media(max-width:620px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs button{font-size:12px}}
+main:fullscreen{max-width:none;overflow:auto;background:var(--bg);padding:20px 3vw}
+main:fullscreen .grid{grid-template-columns:minmax(0,1fr) 340px;max-width:calc((100vh - 270px)*1.78 + 354px);margin:auto}
+</style>
+<main id="app">
+<p class="eyebrow">Simulación interactiva</p>
+<h1>Optogenética: <span>controlar neuronas con luz</span></h1>
+<nav class="tabs" aria-label="Pasos"></nav>
+<div class="grid">
+<div class="stage"><canvas id="c" role="img"></canvas></div>
+<aside aria-live="polite"><p class="eyebrow" id="n"></p><h2 id="h"></h2><p id="tx"></p><dl id="dl"></dl></aside>
+</div>
+<div class="ctl"><button id="play" class="pri">▶ Reproducir todo</button><button id="again">↺ Repetir paso</button><span class="sp"></span><button id="prev">← Anterior</button><button id="next">Siguiente →</button><button id="full">⛶ Pantalla completa</button></div>
+</main>
+<script>
+const STEPS=[
+{t:'Modificación genética',s:'Se introduce un gen en la neurona, normalmente mediante un virus inofensivo. La neurona fabrica la proteína ChR2, sensible a la luz, y la coloca en su membrana.',d:[['Herramienta','Vector viral'],['Gen introducido','ChR2'],['Resultado','Neurona fotosensible']]},
+{t:'Estimulación con luz',s:'Se aplica luz azul sobre la neurona modificada, por ejemplo con una fibra óptica. Solo las células que tienen la proteína responden.',d:[['Color','Azul'],['Longitud de onda','≈ 470 nm'],['Duración del pulso','Milisegundos']]},
+{t:'Apertura del canal',s:'Los fotones activan la ChR2. El canal se abre y los iones positivos entran a la neurona.',d:[['Proteína','Canalrodopsina-2'],['Iones que entran','Na⁺, Ca²⁺, H⁺'],['Efecto','Despolarización']]},
+{t:'Activación neuronal',s:'La entrada de carga positiva dispara un potencial de acción. El impulso nervioso viaja por el axón hasta las siguientes neuronas.',d:[['Reposo','−70 mV'],['Pico','≈ +30 mV'],['Resultado','Impulso nervioso']]}];
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d'),still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DUR=8;let step=0,u=0,last=performance.now(),playing=false,W=960,H=540,T=0;
+const nav=document.querySelector('.tabs');
+STEPS.forEach((s,i)=>{const b=document.createElement('button');b.innerHTML=`<b>${i+1}</b><span>${s.t}</span><i></i>`;b.onclick=()=>{playing=false;go(i)};nav.appendChild(b)});
+function go(i){step=i;u=0;const s=STEPS[i];$('n').textContent='Paso '+(i+1)+' de 4';$('h').textContent=s.t;$('tx').textContent=s.s;c.setAttribute('aria-label',s.s);
+ $('dl').innerHTML=s.d.map(d=>`<div><dt>${d[0]}</dt><dd>${d[1]}</dd></div>`).join('');
+ [...nav.children].forEach((b,j)=>{j===i?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current');b.classList.toggle('done',j<i)});
+ $('prev').disabled=i===0;$('next').disabled=i===3;label()}
+function label(){$('play').textContent=playing?'⏸ Pausar':'▶ Reproducir todo'}
+$('prev').onclick=()=>{playing=false;go(step-1)};$('next').onclick=()=>{playing=false;go(step+1)};
+$('again').onclick=()=>{playing=false;go(step)};
+$('play').onclick=()=>{if(playing){playing=false;label()}else{playing=true;if(u>=DUR)go(step<3?step+1:0);else label()}};
+$('full').onclick=()=>{try{const p=document.fullscreenElement?document.exitFullscreen():$('app').requestFullscreen();p&&p.catch(()=>{})}catch(e){}};
+if(!document.fullscreenEnabled)$('full').hidden=true;
+addEventListener('keydown',e=>{if(e.key==='ArrowRight'&&step<3){playing=false;go(step+1)}if(e.key==='ArrowLeft'&&step>0){playing=false;go(step-1)}});
+
+const clamp=v=>Math.max(0,Math.min(1,v)),ease=v=>{v=clamp(v);return v*v*(3-2*v)},rnd=i=>{const v=Math.sin(i*127.1)*43758.5453;return v-Math.floor(v)};
+function glow(col,b){x.shadowColor=col;x.shadowBlur=b}
+function dot(a,b,r,col){x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function orb(a,b,r,c1,c2){const g=x.createRadialGradient(a-r*.35,b-r*.4,r*.1,a,b,r);g.addColorStop(0,c1);g.addColorStop(1,c2);dot(a,b,r,g)}
+function line(p,col,w){x.strokeStyle=col;x.lineWidth=w;x.lineCap='round';x.beginPath();x.moveTo(p[0],p[1]);p.length===6?x.quadraticCurveTo(p[2],p[3],p[4],p[5]):x.lineTo(p[2],p[3]);x.stroke()}
+function text(s,a,b,col='#f1f3ff',size=18,al='center',w=600){x.fillStyle=col;x.font=`${w} ${size}px Inter,system-ui,sans-serif`;x.textAlign=al;x.fillText(s,a,b)}
+function pill(s,a,b,col){x.font='600 17px Inter,system-ui,sans-serif';const w=x.measureText(s).width+44;a=Math.max(w/2+10,Math.min(W-w/2-10,a));
+ x.fillStyle='rgba(14,18,44,.9)';x.strokeStyle=col;x.lineWidth=1.5;x.beginPath();x.roundRect(a-w/2,b-18,w,36,18);x.fill();x.stroke();dot(a-w/2+18,b,5,col);text(s,a+9,b+6,'#f1f3ff',17)}
+function background(){const g=x.createRadialGradient(W/2,H/2,20,W/2,H/2,W*.7);g.addColorStop(0,'#141a45');g.addColorStop(1,'#05060f');x.fillStyle=g;x.fillRect(0,0,W,H);
+ for(let i=0;i<70;i++){const px=(rnd(i)*W+T*(4+rnd(i+9)*9))%W,py=(rnd(i+50)*H+Math.sin(T*.4+i)*14);dot(px,py,.8+rnd(i+3)*2.2,`rgba(140,170,255,${.08+rnd(i+7)*.25})`)}}
+
+function neuron(cx,cy,k,fire,prot){const col=fire>0?'#ffc8f4':'#8f6cf0';glow(fire>0?'#ff7ae0':'#6a45e8',18+fire*40);
+ [[-170,-95],[-190,35],[-95,-180],[-100,165],[65,-175],[70,170],[-40,190]].forEach(([a,b],i)=>{a*=k;b*=k;const mx=cx+a*.55+b*.14,my=cy+b*.55-a*.14;
+  line([cx,cy,cx+a*.3,cy+b*.15,mx,my],col,17*k);line([mx,my,cx+a*.8,cy+b*.6,cx+a,cy+b],col,8*k);
+  line([mx,my,mx-b*.2,my+a*.2,cx+a*.65-b*.4,cy+b*.75+a*.25],col,5*k);dot(cx+a,cy+b,5*k,col)});
+ orb(cx,cy,70*k,fire>0?'#fff':'#d3bfff',fire>0?'#e05fd0':'#5b36bd');x.shadowBlur=0;orb(cx-6*k,cy+4*k,25*k,'#7a55d8','#26135f');
+ const n=Math.round(18*prot);for(let i=0;i<n;i++){const a=i*Math.PI/9;glow('#35d6ff',16);orb(cx+Math.cos(a)*70*k,cy+Math.sin(a)*70*k,9*k,'#d8f8ff','#08a6e0')}x.shadowBlur=0}
+
+function helix(px,py,len,amp,ph){for(let i=0;i<26;i++){const a=px+(i-13)*len/26,q=i*.48+ph,y=Math.sin(q)*amp,z=Math.cos(q);
+ if(i%2==0)line([a,py+y,a,py-y],'rgba(160,175,255,.45)',2);glow('#35d6ff',10);dot(a,py+y,4.5+z*1.8,'#35d6ff');glow('#ff6fd8',10);dot(a,py-y,4.5-z*1.8,'#ff6fd8')}x.shadowBlur=0}
+
+function s1(u){const narrow=W<700,k=narrow?.9:1.05,cx=W*(narrow?.62:.66),cy=H*.52,p=ease((u-.6)/3),prot=clamp((u-3.9)/2.6);
+ neuron(cx,cy,k,0,prot);
+ if(u<4.2){const sx=W*.17,px=sx+(cx-sx)*p,py=cy-Math.sin(p*Math.PI)*90;x.globalAlpha=1-clamp((u-3.5)/.6);
+  glow('#9d6bff',25);x.strokeStyle='#b99bff';x.lineWidth=4;x.beginPath();for(let i=0;i<7;i++){const a=i*Math.PI/3+.52;x.lineTo(px+Math.cos(a)*70*(1-p*.5),py+Math.sin(a)*70*(1-p*.5))}x.stroke();x.shadowBlur=0;
+  helix(px,py,105*(1-p*.5),20*(1-p*.5),T*4);x.globalAlpha=1;if(p<.5)pill('Virus con el gen ChR2',px,py+102,'#b99bff')}
+ if(u>3.5&&u<5)for(let i=0;i<2;i++){const q=clamp((u-3.5-i*.3)/1);x.strokeStyle=`rgba(53,214,255,${1-q})`;x.lineWidth=3;x.beginPath();x.arc(cx,cy,70*k+q*110,0,7);x.stroke()}
+ if(prot>.35)pill('Proteínas ChR2 en la membrana',cx,H-38,'#35d6ff')}
+
+function s2(u){const k=W<700?.85:1,cx=W*.42,cy=H*.6,on=ease((u-1.2)/.5),fx=Math.min(W-90,cx+W*.32),fy=95,a=Math.atan2(cy-fy,cx-fx),nx=-Math.sin(a),ny=Math.cos(a);
+ if(on){x.globalCompositeOperation='lighter';const g=x.createLinearGradient(fx,fy,cx,cy);g.addColorStop(0,`rgba(30,180,255,${.8*on})`);g.addColorStop(1,`rgba(30,110,255,${(.28+.06*Math.sin(T*7))*on})`);
+  x.fillStyle=g;x.beginPath();x.moveTo(fx+nx*14,fy+ny*14);x.lineTo(cx+nx*120*k-40,cy+ny*120*k+20);x.lineTo(cx-nx*120*k-40,cy-ny*120*k+20);x.lineTo(fx-nx*14,fy-ny*14);x.fill();x.globalCompositeOperation='source-over'}
+ neuron(cx,cy,k,0,1);
+ if(on)for(let i=0;i<22;i++){const q=(T*.7+rnd(i))%1,s=(rnd(i+30)-.5)*170*q*k;glow('#35d6ff',12);dot(fx+(cx-fx)*q+nx*s,fy+(cy-fy)*q+ny*s,3,`rgba(210,245,255,${on})`);x.shadowBlur=0}
+ x.save();x.translate(fx,fy);x.rotate(a);const m=x.createLinearGradient(0,-22,0,22);m.addColorStop(0,'#aab3df');m.addColorStop(1,'#333a66');x.fillStyle=m;x.beginPath();x.roundRect(-82,-20,86,40,8);x.fill();line([-82,0,-420,0],'#333a66',9);if(on){glow('#35d6ff',30);dot(5,0,11,'#e8fbff');x.shadowBlur=0}x.restore();
+ pill(on>.5?'Luz azul encendida · 470 nm':'Luz apagada',W<700?W/2:170,H-38,on>.5?'#35d6ff':'#707aa8')}
+
+function s3(u){const mid=H*.55,cx=W/2,o=ease((u-2)/1),g=5+o*30,beam=ease((u-.8)/.8);
+ let bg=x.createLinearGradient(0,mid,0,H);bg.addColorStop(0,`rgba(255,111,216,${.06+.2*ease((u-3.5)/3)})`);bg.addColorStop(1,'rgba(255,111,216,0)');x.fillStyle=bg;x.fillRect(0,mid,W,H-mid);
+ if(beam){bg=x.createLinearGradient(0,0,0,mid);bg.addColorStop(0,`rgba(30,180,255,${.65*beam})`);bg.addColorStop(1,'rgba(30,180,255,.03)');x.fillStyle=bg;x.beginPath();x.moveTo(cx-55,0);x.lineTo(cx+55,0);x.lineTo(cx+130,mid-50);x.lineTo(cx-130,mid-50);x.fill();
+  for(let i=0;i<14;i++){const q=(T*.8+rnd(i))%1;dot(cx+(rnd(i+4)-.5)*(110+150*q),q*(mid-70),3,`rgba(210,245,255,${beam})`)}}
+ for(let i=10;i<W;i+=21){if(Math.abs(i-cx)<g+68)continue;[-1,1].forEach(d=>{const y=mid+d*46+Math.sin(T*1.6+i*.05)*2;line([i-4,y,i-8,mid+d*20,i-3,mid+d*5],'#475094',3);line([i+4,y,i+8,mid+d*20,i+3,mid+d*5],'#475094',3);orb(i,y,10,'#aebcff','#3d4bb0')})}
+ [-1,1].forEach(d=>{glow('#35d6ff',10+o*25);for(let j=2;j>=0;j--){const px=cx+d*(g+10+j*19),h=150-j*12,gr=x.createLinearGradient(px-11,0,px+11,0);gr.addColorStop(0,'#0768c9');gr.addColorStop(.45,'#5fe0ff');gr.addColorStop(1,'#0768c9');x.fillStyle=gr;x.beginPath();x.roundRect(px-11,mid-h/2,22,h,11);x.fill()}x.shadowBlur=0});
+ const names=['Na⁺','Ca²⁺','H⁺'],cols=[['#fff0b8','#f0a516'],['#c9ffd9','#1fb866'],['#ffd0ec','#e2489d']];
+ for(let i=0;i<15;i++){const type=i%3,sx=cx+(rnd(i+1)-.5)*W*.84+Math.sin(T+i)*12,sy=50+rnd(i+20)*(mid-160)+Math.cos(T*1.3+i)*9,t=u-3-i*.22;
+  let px=sx,py=sy;const ex=cx+(rnd(i+8)-.5)*W*.7,ey=mid+105+rnd(i+11)*(H-mid-135);
+  if(t>0){if(t<1){const q=ease(t);px=sx+(cx-sx)*q;py=sy+(mid-82-sy)*q}else if(t<1.7){px=cx+Math.sin(t*9+i)*5;py=mid-82+164*(t-1)/.7}else{const q=ease((t-1.7)/1.4);px=cx+(ex-cx)*q;py=mid+82+(ey-mid-82)*q}}
+  glow(cols[type][1],14);orb(px,py,18,cols[type][0],cols[type][1]);x.shadowBlur=0;text(names[type],px,py+5,'#0a0d22',13,'center',800)}
+ text('EXTERIOR',20,30,'#9aa3cc',14,'left');text('INTERIOR DE LA NEURONA',20,H-18,'#9aa3cc',14,'left');
+ pill(o>.5?'Canal ChR2 abierto':'Canal ChR2 cerrado',W-130,H-38,o>.5?'#35d6ff':'#707aa8')}
+
+// forma esquemática del potencial de acción (p de 0 a 100)
+const volt=p=>-70+16*ease((p-28)/10)*(p<38?1:0)+(p<38?0:p<45?16+84*ease((p-38)/7):p<56?100-112*ease((p-45)/11):-12+12*ease((p-56)/22));
+function s4(u){const p=clamp((u-.6)/6)*100,v=volt(p),narrow=W<700,k=narrow?.5:.55,ny=H*.23,nx=W*.17,end=W-70,fire=clamp((v+55)/60);
+ glow('#6a45e8',14);line([nx,ny,end,ny],'#8f6cf0',12);x.shadowBlur=0;
+ for(let a=nx+75;a<end-40;a+=70){const g=x.createLinearGradient(0,ny-16,0,ny+16);g.addColorStop(0,'#8d96dd');g.addColorStop(1,'#303668');x.fillStyle=g;x.beginPath();x.roundRect(a,ny-14,56,28,14);x.fill()}
+ const arrived=p>88;[-38,0,38].forEach(d=>{line([end,ny,end+20,ny,end+36,ny+d],'#8f6cf0',5);glow(arrived?'#ffe36e':'#6a45e8',arrived?28:8);dot(end+38,ny+d,9,arrived?'#fff3a6':'#8f6cf0');x.shadowBlur=0});
+ neuron(nx,ny,k,fire,1);
+ if(p>42){const q=clamp((p-42)/46);if(q<1){const px=nx+80+(end-nx-80)*q;for(let i=5;i>=0;i--){glow('#ffe36e',30);dot(px-i*13,ny,13-i*1.8,`rgba(255,240,160,${1-i*.17})`)}x.shadowBlur=0}pill('Impulso nervioso →',W*.6,ny-52,'#ffe36e')}
+ const L=70,top=H*.49,B=H-42,R=W-30,X=a=>L+a/100*(R-L),Y=a=>top+(40-a)/125*(B-top);
+ x.fillStyle='rgba(8,11,30,.85)';x.strokeStyle='#242a4d';x.lineWidth=1;x.beginPath();x.roundRect(14,top-40,W-28,H-top+28,14);x.fill();x.stroke();
+ [30,0,-70].forEach(a=>{line([L,Y(a),R,Y(a)],'#262d57',1);text((a>0?'+':'')+a,L-10,Y(a)+5,'#9aa3cc',14,'right')});
+ x.fillStyle='rgba(53,214,255,.2)';x.fillRect(X(28),top,X(38)-X(28),B-top);text('luz',X(33),top+16,'#35d6ff',14);
+ const path=()=>{x.beginPath();x.moveTo(X(0),Y(-70));for(let a=0;a<=p;a+=.4)x.lineTo(X(a),Y(volt(a)));x.lineTo(X(p),Y(v))};
+ const fill=x.createLinearGradient(0,top,0,B);fill.addColorStop(0,'rgba(255,111,216,.5)');fill.addColorStop(1,'rgba(255,111,216,0)');path();x.lineTo(X(p),B);x.lineTo(L,B);x.fillStyle=fill;x.fill();
+ path();x.strokeStyle='#ff6fd8';x.lineWidth=4;x.lineJoin='round';glow('#ff6fd8',16);x.stroke();dot(X(p),Y(v),7,'#fff');x.shadowBlur=0;
+ text('Voltaje (mV)',32,top-14,'#9aa3cc',15,'left');text(Math.round(v)+' mV',R,top-12,'#ff9be5',24,'right',800);text('Tiempo →',R,H-18,'#9aa3cc',13,'right')}
+
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!still)T+=dt;u=Math.min(DUR,u+dt);
+ const cw=c.clientWidth,narrow=cw<600;W=narrow?600:960;H=narrow?600:540;const d=devicePixelRatio||1,pw=Math.round(cw*d),ph=Math.round(cw*H/W*d);
+ if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;c.style.height=cw*H/W+'px'}
+ x.setTransform(pw/W,0,0,pw/W,0,0);background();
+ [s1,s2,s3,s4][step](still?[6.8,4,6,5][step]:u);
+ x.shadowBlur=0;if(u<.4&&!still){x.fillStyle=`rgba(5,6,15,${1-u/.4})`;x.fillRect(0,0,W,H)}
+ [...nav.children].forEach((b,j)=>b.lastChild.style.width=(j<step?100:j===step?u/DUR*100:0)+'%');
+ if(playing&&u>=DUR){if(step<3)go(step+1);else{playing=false;label()}}
+ requestAnimationFrame(frame)}
+go(0);requestAnimationFrame(frame);
+</script>
+</body>
+</html>
